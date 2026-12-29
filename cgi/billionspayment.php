@@ -11,22 +11,25 @@ function respond(int $status, string $body, ?string $location = null): void
     echo 'Status: ' . $status . ' ' . ($phrases[$status] ?? 'Error') . "\r\n";
     if ($location !== null) {
         echo 'Location: ' . $location . "\r\n";
+        echo "Content-Type: text/html; charset=utf-8\r\nCache-Control: no-store\r\nReferrer-Policy: no-referrer\r\n\r\n";
+        $url = htmlspecialchars($location, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+        echo '<!doctype html><meta charset="utf-8"><meta name="referrer" content="no-referrer">',
+            '<meta http-equiv="refresh" content="0;url=', $url, '">',
+            '<title>Billions checkout</title><a rel="noreferrer" href="', $url, '">Continue to Billions checkout</a>';
+        return;
     }
-    echo "Content-Type: text/plain; charset=utf-8\r\nCache-Control: no-store\r\n\r\n", $body;
+    echo "Content-Type: text/plain; charset=utf-8\r\nCache-Control: no-store\r\nReferrer-Policy: no-referrer\r\n\r\n", $body;
 }
 
 try {
     parse_str((string) ($_SERVER['QUERY_STRING'] ?? ''), $query);
-    $id = (string) ($query['elid'] ?? '');
-    $auth = (string) ($query['auth'] ?? $_COOKIE['billmgrses5'] ?? '');
-    if (!isset($query['auth'])) {
-        $auth = explode(':', $auth, 2)[0];
-    }
-    if ($auth === '') {
-        respond(403, 'BILLmanager session required');
+    $id = $query['elid'] ?? '';
+    $ticket = $query['ticket'] ?? '';
+    if (!is_string($id) || !is_string($ticket) || !BillionsManager::verifyCheckoutTicket($id, $ticket)) {
+        respond(403, 'Reopen this payment from BILLmanager to continue.');
         exit;
     }
-    $payment = BillionsManager::payment($id, $auth);
+    $payment = BillionsManager::payment($id);
     $api = new BillionsApi($payment['api_url'] ?: 'https://api.billions.works', $payment['api_key']);
     $invoice = $payment['externalid'] !== ''
         ? $api->getInvoice($payment['externalid'])

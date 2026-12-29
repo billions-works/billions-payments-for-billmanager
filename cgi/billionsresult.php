@@ -13,15 +13,17 @@ function respond(int $status, string $body): void
 }
 
 try {
-    if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST'
-        || (int) ($_SERVER['CONTENT_LENGTH'] ?? 0) > 65536) {
+    $length = filter_var($_SERVER['CONTENT_LENGTH'] ?? $_SERVER['HTTP_CONTENT_LENGTH'] ?? '', FILTER_VALIDATE_INT, [
+        'options' => ['min_range' => 1, 'max_range' => 65536],
+    ]);
+    if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST' || $length === false) {
         respond(400, 'Invalid request');
         exit;
     }
     parse_str((string) ($_SERVER['QUERY_STRING'] ?? ''), $query);
     $id = (string) ($query['elid'] ?? '');
-    $body = file_get_contents('php://stdin', false, null, 0, 65537);
-    if ($body === false || strlen($body) > 65536) {
+    $body = file_get_contents('php://stdin', false, null, 0, $length);
+    if ($body === false || strlen($body) !== $length) {
         respond(400, 'Invalid request');
         exit;
     }

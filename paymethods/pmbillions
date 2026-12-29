@@ -3,11 +3,31 @@
 
 declare(strict_types=1);
 
-if (($argv[1] ?? '') !== '--command' || ($argv[2] ?? '') !== 'config') {
-    fwrite(STDERR, "Unsupported command\n");
-    exit(1);
+$command = ($argv[1] ?? '') === '--command' ? ($argv[2] ?? '') : '';
+if ($command === 'config') {
+    echo '<?xml version="1.0" encoding="UTF-8"?>', "\n";
+    echo '<doc><feature><redirect>on</redirect><notneedprofile>on</notneedprofile><crvalidate>on</crvalidate></feature>';
+    echo '<param><payment_script>/mancgi/billionspayment.php</payment_script></param></doc>', "\n";
+    exit;
 }
 
-echo '<?xml version="1.0" encoding="UTF-8"?>', "\n";
-echo '<doc><feature><redirect>on</redirect><notneedprofile>on</notneedprofile></feature>';
-echo '<param><payment_script>/mancgi/billionspayment.php</payment_script></param></doc>', "\n";
+if ($command === 'crvalidate') {
+    require_once '/usr/local/mgr5/include/php/billions-bridge/Manager.php';
+
+    try {
+        $input = stream_get_contents(STDIN, 65537);
+        $form = is_string($input) && strlen($input) <= 65536
+            ? @simplexml_load_string($input, SimpleXMLElement::class, LIBXML_NONET) : false;
+        $paymentId = $form === false ? '' : (string) $form->payment_id;
+        $ticket = BillionsManager::issueCheckoutTicket($paymentId);
+        $url = '/mancgi/billionspayment.php?' . http_build_query(['elid' => $paymentId, 'ticket' => $ticket]);
+        echo '<doc><ok type="5">', htmlspecialchars($url, ENT_XML1, 'UTF-8'), '</ok></doc>', "\n";
+    } catch (Throwable $error) {
+        error_log('Billions BILLmanager checkout: ' . $error->getMessage());
+        echo '<doc><error type="payment_process_error"/></doc>', "\n";
+    }
+    exit;
+}
+
+fwrite(STDERR, "Unsupported command\n");
+exit(1);

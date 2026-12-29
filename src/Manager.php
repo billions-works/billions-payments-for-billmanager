@@ -6,6 +6,67 @@ require_once __DIR__ . '/Billions.php';
 
 final class BillionsManager
 {
+
+    private const CHECKOUT_KEY_PATH = '/usr/local/mgr5/var/billions-checkout.key';
+    private const CHECKOUT_TTL = 300;
+
+    public static function issueCheckoutTicket(string $id): string
+    {
+        if (!ctype_digit($id)) {
+            throw new BillionsError('Invalid BILLmanager payment ID');
+        }
+        $expires = (string) (time() + self::CHECKOUT_TTL);
+        return $expires . '.' . self::checkoutSignature($id, $expires, self::checkoutKey());
+    }
+
+    public static function verifyCheckoutTicket(string $id, string $ticket): bool
+    {
+        if (!ctype_digit($id) || !preg_match('/\A([0-9]{1,12})\.([a-f0-9]{64})\z/', $ticket, $parts)
+            || (int) $parts[1] < time()) {
+            return false;
+        }
+        $key = @file_get_contents(self::CHECKOUT_KEY_PATH, false, null, 0, 33);
+        return is_string($key) && strlen($key) === 32
+            && hash_equals(self::checkoutSignature($id, $parts[1], $key), $parts[2]);
+    }
+
+    private static function checkoutSignature(string $id, string $expires, string $key): string
+    {
+        return hash_hmac('sha256', 'billions-checkout:' . $id . ':' . $expires, $key);
+    }
+
+    private static function checkoutKey(): string
+    {
+        $mask = umask(0077);
+        try {
+            $file = fopen(self::CHECKOUT_KEY_PATH, 'c+b');
+        } finally {
+            umask($mask);
+        }
+        if ($file === false) {
+            throw new BillionsError('Unable to open the checkout key');
+        }
+
+        try {
+            if (!flock($file, LOCK_EX)) {
+                throw new BillionsError('Unable to lock the checkout key');
+            }
+            $key = stream_get_contents($file, 33);
+            if ($key === '') {
+                $key = random_bytes(32);
+                if (fwrite($file, $key) !== 32 || !fflush($file)) {
+                    ftruncate($file, 0);
+                    throw new BillionsError('Unable to write the checkout key');
+                }
+            }
+            if (!is_string($key) || strlen($key) !== 32) {
+                throw new BillionsError('Invalid checkout key');
+            }
+            return $key;
+        } finally {
+            fclose($file);
+        }
+    }
     /** @param array<string, string> $parameters */
     public static function query(string $function, array $parameters, ?string $auth = null): SimpleXMLElement
     {
